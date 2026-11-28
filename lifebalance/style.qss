@@ -1,0 +1,55 @@
+QWidget { color: #1F2937; font-size: 15px; }
+QMainWindow, QDialog, QWidget#canvas { background: #F5F7F9; }
+QScrollArea { border: 0; background: #F5F7F9; }
+QFrame#card, QFrame#sidebar { background: white; border-radius: 12px; }
+QFrame#hint { background: #E2F3EA; border-radius: 12px; }
+QFrame#banner { background: #FFF0D6; border-radius: 12px; }
+QLabel#title { font-size: 38px; font-weight: 750; }
+QLabel#section { font-size: 22px; font-weight: 700; }
+QLabel#value { font-size: 32px; font-weight: 750; }
+QLabel#muted { color: #526273; }
+QLabel#brand { color: #12744E; font-size: 23px; font-weight: 750; }
+QPushButton { background: #FFFFFF; border: 1px solid #CBD5DC; border-radius: 8px; padding: 8px 12px; }
+QPushButton:hover { background: #E2F3EA; }
+QPushButton:pressed { background: #CBE8D9; }
+QPushButton:focus { border: 1px solid #16865B; }
+QPushButton#primary { background: #16865B; color: white; border: 1px solid #16865B; font-weight: 650; }
+QPushButton#primary:hover { background: #106B48; }
+QPushButton#nav { border: 1px solid white; text-align: left; padding: 11px 12px; }
+QPushButton#nav:checked { color: #0D6746; background: #DCEFE5; border-color: #DCEFE5; font-weight: 650; }
+QProgressBar { background: #E6EBEF; border: 0; border-radius: 4px; }
+QProgressBar::chunk { background: #16865B; border-radius: 4px; }
+QLineEdit, QComboBox, QSpinBox, QDateEdit, QTimeEdit, QListWidget {
+ background: white; border: 1px solid #CBD5DC; border-radius: 6px; padding: 5px; }
+QCheckBox { spacing: 8px; }
+QToolTip { background: white; color: #1F2937; border: 1px solid #CBD5DC; }
+QLabel#dynamicsTitle { font-size: 22px; font-weight: 700; }
+QPushButton#dayMet { background: #E2F3EA; color: #116746; border-color: #A5D3BB; }
+QPushButton#dayBelow { background: #FFF0D6; color: #7C4D12; border-color: #E8CBC0; }
+QPushButton#dayEmpty { background: #F5F7F9; color: #526273; }
+QPushButton#dayMet:hover, QPushButton#dayBelow:hover, QPushButton#dayEmpty:hover { border-color: #16865B; }
+QPushButton#dayMet:focus, QPushButton#dayBelow:focus, QPushButton#dayEmpty:focus { border-color: #16865B; }
+QPushButton#mealChoice:checked { color: #0D6746; background: #DCEFE5; border-color: #8EC5A8; font-weight: 650; }
+
+QTabBar::tab { background: #FFFFFF; color: #1F2937; border: 1px solid #CBD5DC; border-radius: 7px; padding: 6px 11px; margin-right: 5px; }
+QTabBar::tab:selected { color: #0D6746; background: #DCEFE5; border-color: #8EC5A8; }
+QTabBar::tab:hover { border-color: #16865B; }
+QPushButton#removeFood { padding: 2px; color: #A53F38; background: #FFF6F4; border-color: #E9C0BB; font-size: 18px; }
+QPushButton#removeFood:hover { background: #FCE7E4; color: #782A25; }
+QLabel#diarySection { font-size: 19px; font-weight: 700; }
+QLabel#diaryMetric { font-size: 15px; font-weight: 650; }
+QLabel#diaryValue { font-size: 30px; font-weight: 720; }
+QLabel#diaryValueSmall { font-size: 23px; font-weight: 700; }
+QLabel#diaryZero { font-size: 23px; font-weight: 600; color: #526273; }
+QLabel#diaryDetail { font-size: 14px; color: #526273; }
+QLabel#diaryMacro, QLabel#diaryBadge { color: #38574B; background: #EDF5F1; border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+QPushButton#diaryDate { padding: 6px 10px; min-width: 188px; text-align: left; border-color: #DBE6E0; }
+QPushButton#diaryDate::menu-indicator { image: none; width: 0; }
+QPushButton#dateArrow { padding: 1px 11px; font-size: 21px; border-color: #DBE6E0; }
+QPushButton#diaryAction { padding: 6px 12px; border-color: #DBE6E0; font-size: 14px; }
+QPushButton#diaryAccent { padding: 6px 12px; border-color: #CFE5D8; font-size: 14px; font-weight: 650; color: #126443; background: #E7F4EC; }
+QPushButton#diaryAccent:hover { background: #D5EBDF; }
+QPushButton#dateArrow:focus, QPushButton#diaryAction:focus, QPushButton#diaryAccent:focus { border-color: #16865B; }
+QPushButton#demoMode { font-size: 13px; padding: 8px 5px; }
+QPushButton#diaryEdit { padding: 3px; border-color: #DBE6E0; color: #34614F; font-size: 17px; }
+QPushButton#diaryEdit:focus, QPushButton#diaryDate:focus { border-color: #16865B; }
