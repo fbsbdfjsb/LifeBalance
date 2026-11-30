@@ -1,0 +1,78 @@
+QWidget { color: #344B45; font-size: 15px; }
+QMainWindow, QDialog, QWidget#canvas { background: #F5F8F7; }
+QScrollArea { border: 0; background: #F5F8F7; }
+QFrame#card, QFrame#sidebar { background: white; border: 1px solid #E1EAE6; border-radius: 17px; }
+QFrame#hint { background: #EAF6F0; border: 1px solid #DCEEE5; border-radius: 17px; }
+QFrame#banner { background: #FFF4DF; border: 1px solid #F3E5CA; border-radius: 17px; }
+QFrame#hero {
+ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #DFF3E9, stop:0.56 #EDF7F2, stop:1 #F0EBFB);
+ border: 1px solid #DFEBE7; border-radius: 21px; }
+QFrame#metric_steps { background: #EFF8F4; border: 1px solid #DCEEE6; border-radius: 17px; }
+QFrame#metric_food { background: #FFF8ED; border: 1px solid #F3E8D7; border-radius: 17px; }
+QFrame#metric_sleep { background: #F5F1FC; border: 1px solid #EAE2F7; border-radius: 17px; }
+DiaryCard#card:hover, DiaryCard#card:focus,
+DiaryCard#metric_steps:hover, DiaryCard#metric_steps:focus,
+DiaryCard#metric_food:hover, DiaryCard#metric_food:focus,
+DiaryCard#metric_sleep:hover, DiaryCard#metric_sleep:focus { border-color: #8EBDA9; }
+QLabel#title { font-size: 40px; font-weight: 750; }
+QLabel#section { font-size: 21px; font-weight: 700; }
+QLabel#value { font-size: 31px; font-weight: 750; }
+QLabel#muted { color: #5B7068; }
+QLabel#brand { color: #3A7462; font-size: 25px; font-weight: 750; }
+QLabel#heroDate { color: #466D5E; font-size: 14px; font-weight: 650; }
+QLabel#cardArrow { color: #617D74; font-size: 24px; }
+QPushButton { background: #FFFFFF; border: 1px solid #D7E5DE; border-radius: 10px; padding: 8px 12px; }
+QPushButton:hover { background: #EDF7F1; }
+QPushButton:pressed { background: #DBEEE5; }
+QPushButton:focus { border: 1px solid #78AC98; }
+QPushButton#primary { background: #CBEBDC; color: #2F594B; border: 1px solid #BCE0CF; font-weight: 700; }
+QPushButton#primary:hover { background: #BAE2CF; border-color: #8DBEAC; }
+QPushButton#nav { border: 1px solid white; text-align: left; padding: 10px 11px; }
+QPushButton#nav:hover { border-color: #E4F0E9; }
+QPushButton#nav:checked { color: #315E50; background: #E5F3EC; border-color: #DDEEE5; font-weight: 650; }
+QPushButton#quickTile { min-height: 38px; text-align: left; padding: 8px 12px; font-weight: 650; }
+QPushButton#weekDay { background: #F4F8F6; min-width: 32px; padding: 5px 3px; font-size: 14px; }
+QPushButton#weekDay:hover { background: #EAF5EE; }
+QPushButton#weekDay:checked { background: #D7EEE2; border-color: #9BC9B5; font-weight: 700; }
+QProgressBar { background: #E6EBEF; border: 0; border-radius: 4px; }
+QProgressBar::chunk { background: #86C5AE; border-radius: 4px; }
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit, QTimeEdit, QListWidget {
+ background: white; border: 1px solid #D7E5DE; border-radius: 8px; padding: 6px; }
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTimeEdit:focus { border-color: #78AC98; }
+QCheckBox { spacing: 8px; }
+QToolTip { background: white; color: #344B45; border: 1px solid #D7E5DE; }
+QLabel#dynamicsTitle { font-size: 22px; font-weight: 700; }
+QPushButton#dayMet { background: #E2F3EA; color: #116746; border-color: #A5D3BB; }
+QPushButton#dayBelow { background: #FFF0D6; color: #7C4D12; border-color: #E8CBC0; }
+QPushButton#dayEmpty { background: #F5F7F9; color: #526273; }
+QPushButton#dayMet, QPushButton#dayBelow, QPushButton#dayEmpty { padding: 7px 5px; }
+QPushButton#dayMet:hover, QPushButton#dayBelow:hover, QPushButton#dayEmpty:hover { border-color: #16865B; }
+QPushButton#dayMet:focus, QPushButton#dayBelow:focus, QPushButton#dayEmpty:focus { border-color: #16865B; }
+QPushButton#mealChoice:checked { color: #0D6746; background: #DCEFE5; border-color: #8EC5A8; font-weight: 650; }
+
+QTabWidget::pane { background: #FFFFFF; border: 1px solid #D7E5DE; border-radius: 10px; top: 4px; }
+QTabBar::tab { background: #FFFFFF; color: #344B45; border: 1px solid #D7E5DE; border-radius: 8px; padding: 6px 11px; margin-right: 5px; }
+QTabBar::tab:selected { color: #0D6746; background: #DCEFE5; border-color: #8EC5A8; }
+QTabBar::tab:hover { border-color: #16865B; }
+QPushButton#removeFood { padding: 2px; color: #A53F38; background: #FFF6F4; border-color: #E9C0BB; font-size: 18px; }
+QPushButton#removeFood:hover { background: #FCE7E4; color: #782A25; }
+QLabel#diarySection { font-size: 19px; font-weight: 700; }
+QLabel#diaryMetric { font-size: 15px; font-weight: 650; }
+QLabel#diaryValue { font-size: 30px; font-weight: 720; }
+QLabel#diaryValueSmall { font-size: 23px; font-weight: 700; }
+QLabel#diaryZero { font-size: 23px; font-weight: 600; color: #526273; }
+QLabel#diaryDetail { font-size: 14px; color: #526273; }
+QLabel#diaryMacro, QLabel#diaryBadge { color: #38574B; background: #EDF5F1; border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+QPushButton#diaryDate { padding: 6px 10px; min-width: 188px; text-align: left; border-color: #DBE6E0; }
+QPushButton#diaryDate::menu-indicator { image: none; width: 0; }
+QPushButton#dateArrow { padding: 1px 11px; font-size: 21px; border-color: #DBE6E0; }
+QPushButton#diaryAction { padding: 6px 12px; border-color: #DBE6E0; font-size: 14px; }
+QPushButton#diaryAccent { padding: 6px 12px; border-color: #CFE5D8; font-size: 14px; font-weight: 650; color: #126443; background: #E7F4EC; }
+QPushButton#diaryAccent:hover { background: #D5EBDF; }
+QPushButton#dateArrow:focus, QPushButton#diaryAction:focus, QPushButton#diaryAccent:focus { border-color: #16865B; }
+QPushButton#demoMode { font-size: 13px; padding: 8px 5px; }
+QPushButton#diaryDate:focus { border-color: #78AC98; }
+QPushButton#profileAvatar { background: #E2F3EA; color: #12744E; border: 1px solid #CFE5D8; border-radius: 21px; padding: 0; font-size: 16px; font-weight: 700; }
+QPushButton#profileAvatar:hover { background: #D5EBDF; border-color: #16865B; }
+QPushButton#profileAvatar:checked { background: #CBEBDC; color: #315E50; border-color: #8DBEAC; }
+QPushButton#profileAvatar:focus { border: 2px solid #78AC98; }
