@@ -6,7 +6,7 @@ from PyQt6.QtCore import QLocale, QTimer, QTranslator, QLibraryInfo
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QPalette, QColor, QFont, QFontDatabase
 
-from lifebalance.storage import Store
+from lifebalance.accounts import Accounts
 from lifebalance.window import Window
 
 
@@ -32,15 +32,15 @@ def main():
         app.installTranslator(translation)
     app.setStyleSheet((Path(__file__).parent / "lifebalance" / "style.qss").read_text(encoding="utf-8"))
     args.db.parent.mkdir(parents=True, exist_ok=True)
-    store = Store(args.db)
+    accounts = Accounts(args.db)
     try:
-        window = Window(store)
+        window = Window(accounts)
         window.show()
         if args.smoke:
             QTimer.singleShot(250, app.quit)
         return app.exec()
     finally:
-        store.db.close()
+        accounts.close()
 
 
 if __name__ == "__main__":

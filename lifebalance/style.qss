@@ -9,6 +9,7 @@ QFrame#hero {
  border: 1px solid #DFEBE7; border-radius: 21px; }
 QFrame#metric_steps { background: #EFF8F4; border: 1px solid #DCEEE6; border-radius: 17px; }
 QFrame#metric_food { background: #FFF8ED; border: 1px solid #F3E8D7; border-radius: 17px; }
+QFrame#metric_training { background: #EEF6F4; border: 1px solid #D7E9E3; border-radius: 17px; }
 QFrame#metric_sleep { background: #F5F1FC; border: 1px solid #EAE2F7; border-radius: 17px; }
 DiaryCard#card:hover, DiaryCard#card:focus,
 DiaryCard#metric_steps:hover, DiaryCard#metric_steps:focus,
@@ -76,3 +77,59 @@ QPushButton#profileAvatar { background: #E2F3EA; color: #12744E; border: 1px sol
 QPushButton#profileAvatar:hover { background: #D5EBDF; border-color: #16865B; }
 QPushButton#profileAvatar:checked { background: #CBEBDC; color: #315E50; border-color: #8DBEAC; }
 QPushButton#profileAvatar:focus { border: 2px solid #78AC98; }
+QFrame#profileHero {
+ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #173D34, stop:1 #33745D);
+ border-radius: 20px;
+}
+QLabel#profileHeroAvatar { background: #DFF2E7; color: #204F3D; border-radius: 38px; font-size: 30px; font-weight: 750; }
+QLabel#profileOverline { color: #D4ECDF; font-size: 15px; }
+QLabel#profileTitle { color: white; font-size: 33px; font-weight: 750; }
+QLabel#profileField { background: #F1F7F4; border-radius: 8px; padding: 8px 10px; font-weight: 650; }
+QLabel#profileGoal { color: #275C46; font-weight: 700; }
+QPushButton#profileSignOut { color: #963C35; background: #FFF8F6; border-color: #E7C7C2; }
+QPushButton#profileSignOut:hover { background: #FCEAE6; }
+QPushButton#profileSignOut:focus { border-color: #B76C65; }
+QLabel#signInError { color: #963C35; background: #FFF4F1; border-radius: 6px; padding: 6px 8px; }
+QPushButton#signInLink { color: #17684D; border-color: transparent; padding: 4px; font-weight: 700; }
+QPushButton#signInLink:hover, QPushButton#signInLink:focus { background: #E8F4EE; border-color: #A7CCBC; }
+
+QDialog#preferences { background: #F3F7F4; }
+QFrame#preferencesHero {
+ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #163D35, stop:1 #245846);
+ border-radius: 17px;
+}
+QLabel#preferencesTitle { color: #FFFFFF; font-size: 30px; font-weight: 750; }
+QLabel#preferencesIntro { color: #D7EBDF; font-size: 14px; }
+QDialog#preferences QTabBar::tab { padding: 7px 14px; }
+QFrame#goalTile { background: #FFFFFF; border: 1px solid #DDE9E2; border-radius: 14px; }
+QFrame#goalTile[metric="steps"] { background: #ECF7F0; }
+QFrame#goalTile[metric="sleep"] { background: #F3EFF9; border-color: #E7DEF2; }
+QFrame#goalTile[metric="food"] { background: #FFF6E8; border-color: #F2E5D0; }
+QLabel#goalTitle { color: #253E35; font-size: 17px; font-weight: 700; }
+QLabel#goalDetail { color: #4D675C; font-size: 13px; }
+QFrame#goalTile QSpinBox { font-size: 18px; font-weight: 650; min-height: 23px; }
+QPushButton#goalPreset { font-size: 13px; padding: 4px 7px; }
+QPushButton#goalPreset:checked { background: #D6ECE0; border-color: #87B7A2; color: #235542; font-weight: 650; }
+QDialog#preferences QPushButton#primary { background: #235C49; border-color: #235C49; color: white; padding: 9px 15px; }
+QDialog#preferences QPushButton#primary:hover { background: #31765F; }
+QDialog#preferences QPushButton#primary:focus { border-color: #99D8B7; }
+
+QFrame#analyticsHero {
+ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #173D34, stop:1 #2A6754);
+ border-radius: 20px;
+}
+QLabel#analyticsTitle { color: #FFFFFF; font-size: 36px; font-weight: 750; }
+QLabel#analyticsPeriod { color: #D2EBDE; font-size: 15px; }
+QPushButton#analyticsRange { color: #E8F7F0; background: #285446; border-color: #659283; padding: 5px 13px; }
+QPushButton#analyticsRange:hover, QPushButton#analyticsRange:focus { border-color: #D2EBDE; }
+QPushButton#analyticsRange:checked { color: #204C3E; background: #DAF0E3; border-color: #DAF0E3; font-weight: 700; }
+QPushButton#analyticsExport { color: #204C3E; background: #F0FAF4; border-color: #D1EBDD; font-weight: 700; }
+QPushButton#analyticsExport:hover, QPushButton#analyticsExport:focus { background: #D2EBDD; border-color: #93C7AF; }
+QFrame#analyticsCoach { background: #E4F3E8; border: 1px solid #CFE6D7; border-radius: 17px; }
+QLabel#analyticsCardTitle { font-size: 15px; font-weight: 700; }
+QLabel#analyticsValue { color: #234839; font-size: 30px; font-weight: 750; }
+QLabel#analyticsTableHead, QLabel#analyticsTableCell, QLabel#analyticsTableCellAlt {
+ border-radius: 6px; padding: 6px 9px;
+}
+QLabel#analyticsTableHead { background: #E8F3ED; font-weight: 700; }
+QLabel#analyticsTableCell { background: #F4F8F6; }

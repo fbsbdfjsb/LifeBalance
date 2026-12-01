@@ -1,21 +1,29 @@
+from base64 import b64encode
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from statistics import mean
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QDate, QEvent, QLocale, QSize, Qt
+from PyQt6.QtCore import QBuffer, QDate, QIODevice, QEvent, QLocale, QSize, Qt
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import (QApplication, QButtonGroup, QCalendarWidget, QCheckBox, QComboBox, QDateEdit, QDialog,
                              QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
                              QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea,
                              QStackedWidget, QVBoxLayout, QWidget, QWidgetAction)
 
+from .analytics import feedback, formatted, number, report_html, summarize
 from .diary_icons import diary_icon
 from .dialogs import Form, Record, Settings, minute_label
-from .registration import Profile, Registration
-from .health import MEALS, METRICS, aggregate, goal_progress, nutrition, observations, period_ranges, plan
+from .registration import EditProfile, Registration, SignIn
+from .health import METRICS, aggregate, nutrition, observations, period_ranges, plan
+from .nutrition_plan import MACRO_LABELS, saved_macro_targets
 from .storage import START_PAGES
+
+PROFILE_PAGE = len(START_PAGES)
+
+
+def profile_initials(user):
+    return "".join(part[0] for part in user["name"].split()[:2]).upper() if user else "Я"
 
 
 def label(text, role=""):
@@ -97,19 +105,6 @@ def rows(layout):
     return row
 
 
-def number(value):
-    return f"{value:,}".replace(",", " ").replace(".", ",")
-
-
-def formatted(kind, value):
-    if kind == "sleep":
-        hours, minutes = divmod(round(value), 60)
-        return f"{hours} ч {minutes:02d} мин" if minutes else f"{hours} ч"
-    if kind in ("energy", "mood"):
-        return f"{value:.1f}".rstrip("0").rstrip(".").replace(".", ",") + " из 10"
-    return f"{number(round(value))} {METRICS[kind][1]}"
-
-
 def calorie_status(value, goal):
     remaining = goal - round(value or 0)
     if remaining > 0:
@@ -120,26 +115,28 @@ def calorie_status(value, goal):
 
 
 class Window(QMainWindow):
-    def __init__(self, store):
+    def __init__(self, accounts):
         super().__init__()
-        self.store = store
+        self.accounts = accounts
+        self.store = accounts.active
+        self.signed_out = True
+        self.show_registration = False
         self.today = date.today()
         self.day = self.today
         self.days = 7
         self.metric = "steps"
-        self.dynamics_open = False
         self.calendar_metric = "sleep"
         self.ru = QLocale(QLocale.Language.Russian)
         self.setWindowTitle("LifeBalance — Интеллектуальный дневник ЗОЖ")
-        self.resize(1280, 840)
-        self.setMinimumSize(960, 640)
+        self.diary_size = QSize(1280, 840)
         root = QWidget()
         root.setObjectName("canvas")
         self.setCentralWidget(root)
         layout = QHBoxLayout(root)
-        layout.setContentsMargins(20, 18, 20, 18)
+        self.shell_layout = layout
         layout.setSpacing(20)
         side = QFrame()
+        self.sidebar = side
         side.setObjectName("sidebar")
         side.setFixedWidth(214)
         layout.addWidget(side)
@@ -150,19 +147,21 @@ class Window(QMainWindow):
         nav.addWidget(brand)
         nav.addWidget(label("Дневник здоровья", "muted"))
         nav.addSpacing(18)
-        add_record = button("+  Новая запись", self.quick, "primary")
-        add_record.setToolTip("Новая запись (Ctrl+N)")
-        nav.addWidget(add_record)
+        self.add_record = button("+  Новая запись", self.quick, "primary")
+        self.add_record.setToolTip("Новая запись (Ctrl+N)")
+        nav.addWidget(self.add_record)
         nav.addSpacing(12)
-        QShortcut(QKeySequence("Ctrl+N"), self).activated.connect(self.quick)
+        self.add_shortcut = QShortcut(QKeySequence("Ctrl+N"), self)
+        self.add_shortcut.activated.connect(self.quick)
         self.stack = QStackedWidget()
         self.navgroup = QButtonGroup(self)
         self.pages = []
-        for index, title in enumerate(START_PAGES):
-            link = button(title, lambda checked, i=index: self.show_page(i), "nav")
-            link.setCheckable(True)
-            self.navgroup.addButton(link, index)
-            nav.addWidget(link)
+        for index in range(PROFILE_PAGE + 1):
+            if index < PROFILE_PAGE:
+                link = button(START_PAGES[index], lambda checked, i=index: self.show_page(i), "nav")
+                link.setCheckable(True)
+                self.navgroup.addButton(link, index)
+                nav.addWidget(link)
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -175,26 +174,25 @@ class Window(QMainWindow):
             self.stack.addWidget(scroll)
             self.pages.append(page)
         nav.addSpacing(10)
-        nav.addWidget(button("Настройки", self.settings, "nav"))
+        self.settings_button = button("Настройки", self.settings, "nav")
+        nav.addWidget(self.settings_button)
         nav.addStretch()
         self.mode = button("Загрузить демоданные", self.switch_mode, "demoMode")
         nav.addWidget(self.mode)
         nav.addSpacing(12)
-        self.profile_panel = Profile(self.store.user() or {}, side)
-        self.profile_panel.hide()
-        nav.addWidget(self.profile_panel)
         profile_row = QHBoxLayout()
         profile_row.setSpacing(10)
-        self.profile_button = button("", self.registration, "profileAvatar")
+        self.profile_button = button("", self.open_profile, "profileAvatar")
         self.profile_button.setFixedSize(42, 42)
         profile_row.addWidget(self.profile_button)
-        self.profile_caption = label("", "muted")
+        self.profile_caption = button("Профиль", self.open_profile, "nav")
+        self.profile_caption.setCheckable(True)
+        self.navgroup.addButton(self.profile_caption, PROFILE_PAGE)
         profile_row.addWidget(self.profile_caption, 1)
         nav.addLayout(profile_row)
         self.update_profile_button()
         layout.addWidget(self.stack, 1)
-        start_page = self.store.settings().get("start_page")
-        self.show_page(start_page if start_page in range(len(START_PAGES)) else 0)
+        self.open_profile()
 
     def event(self, event):
         if event.type() == QEvent.Type.WindowActivate and hasattr(self, "stack"):
@@ -207,6 +205,8 @@ class Window(QMainWindow):
         return super().event(event)
 
     def show_page(self, index):
+        if self.signed_out:
+            index = PROFILE_PAGE
         self.stack.setCurrentIndex(index)
         self.navgroup.button(index).setChecked(True)
         self.refresh()
@@ -218,38 +218,157 @@ class Window(QMainWindow):
         position = scroll.value()
         page = self.pages[index]
         clear(page)
-        if index != 0:
+        if index == 1:
             page.addWidget(label(START_PAGES[index], "title"))
         self.mode.setText("Выйти из деморежима" if self.store.demo else "Демо-режим")
         if self.store.demo:
             panel(page, "banner").addWidget(label("Демонстрационный режим · синтетические данные"))
-        (self.dashboard, self.diary, self.analytics)[index](page)
+        (self.dashboard, self.diary, self.analytics, self.profile)[index](page)
         page.addStretch()
         page.activate()
         scroll.setValue(position)
 
     def update_profile_button(self):
-        user = self.store.user()
-        title = "Личный профиль" if user else "Регистрация"
-        initials = "".join(part[0] for part in user["name"].split()[:2]).upper() if user else "Я"
-        self.profile_button.setText(initials)
-        self.profile_button.setCheckable(user is not None)
-        self.profile_button.setAccessibleName(title)
-        self.profile_button.setToolTip(title)
-        self.profile_caption.setText(title)
+        self.sidebar.setVisible(not self.signed_out)
+        if self.signed_out:
+            self.shell_layout.setContentsMargins(14, 14, 14, 14)
+            self.pages[PROFILE_PAGE].setContentsMargins(0, 0, 0, 0)
+        else:
+            self.shell_layout.setContentsMargins(20, 18, 20, 18)
+            self.pages[PROFILE_PAGE].setContentsMargins(0, 0, 8, 8)
+        self.profile_button.setText(profile_initials(None if self.signed_out else self.store.user()))
+        self.profile_button.setAccessibleName("Открыть профиль")
+        self.profile_button.setToolTip("Открыть профиль")
+        for control in (self.add_record, self.add_shortcut, self.settings_button, self.mode,
+                        *(self.navgroup.button(index) for index in range(PROFILE_PAGE))):
+            control.setEnabled(not self.signed_out)
 
-    def registration(self):
-        user = self.store.user()
-        if user:
-            self.profile_panel.set_user(user)
-            self.profile_panel.setVisible(self.profile_button.isChecked())
-            return
-        dialog = Registration(self.store, self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
+    def open_profile(self):
+        self.show_page(PROFILE_PAGE)
+
+    def switch_auth_form(self, registration):
+        self.show_registration = registration
+        self.open_profile()
+
+    def edit_profile(self, user):
+        if EditProfile(self.accounts, user, self).exec() == QDialog.DialogCode.Accepted:
             self.update_profile_button()
-            self.profile_button.setChecked(True)
-            self.profile_panel.set_user(self.store.user())
-            self.profile_panel.show()
+            self.refresh()
+            self.statusBar().showMessage("Профиль обновлён", 3500)
+
+    def sign_out(self):
+        self.diary_size = self.normalGeometry().size()
+        if self.isMaximized():
+            self.showNormal()
+        self.statusBar().hide()
+        self.accounts.sign_out()
+        self.store = self.accounts.active
+        self.signed_out = True
+        self.show_registration = False
+        self.store.demo = False
+        self.day = self.today
+        self.update_profile_button()
+        self.open_profile()
+        for page in self.pages[:PROFILE_PAGE]:
+            clear(page)
+
+    def activate_profile(self, page=None):
+        self.store = self.accounts.active
+        self.signed_out = False
+        self.show_registration = False
+        self.day = self.today
+        self.update_profile_button()
+        self.setMinimumSize(960, 640)
+        self.resize(self.diary_size.boundedTo(self.screen().availableGeometry().size() - QSize(12, 48)))
+        self.center_window()
+        self.statusBar().show()
+        if page is None:
+            configured = self.store.settings().get("start_page")
+            page = configured if configured in range(PROFILE_PAGE) else 0
+        self.show_page(page)
+
+    def center_window(self):
+        frame = self.frameGeometry()
+        frame.moveCenter(self.screen().availableGeometry().center())
+        self.move(frame.topLeft())
+
+    def fit_auth_window(self, form):
+        form.ensurePolished()
+        form.layout().activate()
+        available = self.screen().availableGeometry().size() - QSize(12, 48)
+        width = max(form.minimumWidth(), form.sizeHint().width())
+        height = form.sizeHint().height() + 28
+        self.setMinimumSize(QSize(430, 290).boundedTo(available))
+        self.resize(QSize(width + 42, height).boundedTo(available))
+        self.center_window()
+
+    def profile(self, page):
+        user = None if self.signed_out else self.store.user()
+        if not user:
+            if self.show_registration:
+                form = Registration(self.accounts)
+                form.registered.connect(lambda: self.activate_profile(PROFILE_PAGE))
+                form.back_to_sign_in.connect(lambda: self.switch_auth_form(False))
+                first = form.name
+            else:
+                form = SignIn(self.accounts)
+                form.signed_in.connect(self.activate_profile)
+                form.create_account.connect(lambda: self.switch_auth_form(True))
+                first = form.email
+            page.addWidget(form, alignment=Qt.AlignmentFlag.AlignHCenter)
+            form.error_shown.connect(lambda: self.fit_auth_window(form))
+            self.fit_auth_window(form)
+            first.setFocus()
+            return
+        hero = panel(page, "profileHero")
+        hero.setContentsMargins(26, 22, 26, 22)
+        top = rows(hero)
+        avatar = label(profile_initials(user), "profileHeroAvatar")
+        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        avatar.setFixedSize(76, 76)
+        top.addWidget(avatar, alignment=Qt.AlignmentFlag.AlignVCenter)
+        identity = QVBoxLayout()
+        identity.setSpacing(3)
+        identity.addWidget(label("Личный профиль", "profileOverline"))
+        identity.addWidget(label(user["name"], "profileTitle"))
+        top.addLayout(identity, 1)
+
+        columns = rows(page)
+        personal = panel(columns)
+        personal.addWidget(label("Личные данные", "section"))
+        for name, value in (("Имя", user["name"]), ("Электронная почта", user["email"])):
+            personal.addWidget(label(name, "muted"))
+            field = label(value, "profileField")
+            field.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            personal.addWidget(field)
+        personal.addStretch()
+        personal.addWidget(button("Редактировать профиль", lambda: self.edit_profile(user), "diaryAction"),
+                           alignment=Qt.AlignmentFlag.AlignLeft)
+
+        goals = panel(columns)
+        goals.addWidget(label("Мои цели", "section"))
+        settings = self.store.settings()
+        for key in ("steps", "sleep", "training", "food"):
+            goal = settings[key]
+            row = rows(goals)
+            icon = QLabel()
+            icon.setPixmap(diary_icon(key))
+            row.addWidget(icon)
+            row.addWidget(label(METRICS[key][0]), 1)
+            if key == "training":
+                value = f"{goal} в неделю"
+            else:
+                value = formatted(key, goal) if goal else "Без цели"
+            row.addWidget(label(value, "profileGoal"))
+        amounts = saved_macro_targets(settings)
+        if amounts:
+            goals.addWidget(label(" · ".join(f"{name} {amount} г" for name, amount in zip(MACRO_LABELS, amounts)),
+                                  "muted"))
+        goals.addStretch()
+        goals.addWidget(button("Настроить цели", self.settings, "diaryAccent"),
+                        alignment=Qt.AlignmentFlag.AlignLeft)
+        page.addWidget(button("Выйти из аккаунта", self.sign_out, "profileSignOut"),
+                       alignment=Qt.AlignmentFlag.AlignLeft)
 
     def settings(self, *, focus=None):
         dialog = Settings(self.store.settings(), self, focus=focus)
@@ -291,7 +410,7 @@ class Window(QMainWindow):
 
     def quick(self):
         day = self.day if self.stack.currentIndex() == 1 else self.today
-        metrics = ("food", "sleep", "steps", "training", "energy", "mood")
+        metrics = ("food", "water", "sleep", "steps", "training", "energy", "mood")
         dialog = Form("Новая запись", self)
         dialog.outer.insertWidget(0, label("Что записать?", "section"))
         dialog.outer.insertWidget(1, label(self.date_text(day, "dddd, d MMMM yyyy"), "muted"))
@@ -447,7 +566,7 @@ class Window(QMainWindow):
         update_summary()
         missed = list(self.store.missed(self.today, settings["weekdays"]))
         if missed:
-            schedule.addWidget(button(f"Перенести тренировку · {len(missed)}", lambda: self.move(missed)))
+            schedule.addWidget(button(f"Перенести тренировку · {len(missed)}", lambda: self.reschedule_training(missed)))
         schedule.addStretch()
         hint = panel(bottom, "hint")
         hint.addWidget(label("Подсказки на сегодня", "section"))
@@ -455,7 +574,7 @@ class Window(QMainWindow):
         hint.addStretch()
         self.dashboard_actions(page)
 
-    def move(self, missed):
+    def reschedule_training(self, missed):
         options = {f"{self.date_text(day, 'd MMMM yyyy')} · {'по расписанию' if key == 'training' else 'перенесена с ' + key.split(':')[1]}": (day, key)
                    for day, key in missed}
         selected, ok = QInputDialog.getItem(self, "Перенос тренировки", "Пропущенная тренировка", list(options), editable=False)
@@ -526,20 +645,27 @@ class Window(QMainWindow):
             self.diary_card(row, key, day, entries, data)
 
         page.addWidget(label("Активность и самочувствие", "diarySection"))
-        for group in (("steps", "training"), ("energy", "mood")):
+        for group in (("steps", "training", "water"), ("energy", "mood")):
             row = rows(page)
             for key in group:
                 self.diary_card(row, key, day, entries, data, compact=True)
 
-        page.addWidget(label("Быстрые действия", "diarySection"))
-        quick = rows(page)
-        for title, action in (
-            ("Повторить завтрак", lambda: self.repeat("food", "Завтрак")),
-            ("Повторить тренировку", lambda: self.repeat("training")),
-            ("Другой приём", self.repeat_meal),
-            ("Из шаблона", self.apply_template),
-        ):
-            quick.addWidget(button(title, action, "diaryAction"), 1)
+        meals = self.store.previous_meals(day)
+        actions = []
+        if "Завтрак" in meals:
+            actions.append(("Повторить завтрак", lambda: self.repeat("food", "Завтрак")))
+            meals.remove("Завтрак")
+        if meals:
+            actions.append(("Повторить приём пищи", lambda: self.repeat_meal(meals)))
+        if self.store.previous(day, "training"):
+            actions.append(("Повторить тренировку", lambda: self.repeat("training")))
+        if any(self.store.templates(kind) for kind in ("food", "training")):
+            actions.append(("Из шаблона", self.apply_template))
+        if actions:
+            page.addWidget(label("Быстрые действия", "diarySection"))
+            quick = rows(page)
+            for title, action in actions:
+                quick.addWidget(button(title, action, "diaryAction"), 1)
 
     def diary_date_button(self, day):
         picker = QPushButton(f"{self.date_text(day, 'ddd, d MMMM yyyy')}   ▾")
@@ -594,25 +720,37 @@ class Window(QMainWindow):
         if heading:
             role = "diaryValueSmall" if compact or key == "training" else "diaryValue"
             card.addWidget(label(heading, role if value is not None else "diaryZero"))
-        if key == "food" and value is not None:
+        targets = None
+        if key == "food":
+            settings = self.store.settings()
+            goal = settings["food"]
+            targets = saved_macro_targets(settings)
+        if key == "food" and (value is not None or targets):
             macros = rows(card)
-            for title, grams in zip(("Белки", "Жиры", "Углеводы"), data["macros"][1:]):
-                macros.addWidget(label(f"{title}  {number(round(grams, 1))} г", "diaryMacro"))
-            macros.addStretch()
+            actual = data["macros"][1:] if value is not None else (None,) * len(MACRO_LABELS)
+            for index, (title, grams) in enumerate(zip(MACRO_LABELS, actual)):
+                text = number(round(grams, 1)) if grams is not None else "—"
+                if targets:
+                    text += f" / {number(targets[index])}"
+                macros.addWidget(label(f"{title}\n{text} г", "diaryMacro"), 1)
         elif detail:
             card.addWidget(label(detail, "diaryDetail"))
         if key == "food":
-            goal = self.store.settings()["food"]
             if goal:
-                card.addWidget(label(f"{calorie_status(value, goal)} · цель {formatted('food', goal)}", "diaryDetail"))
+                goal_text = f"Цель · {formatted('food', goal)}"
+                if value is not None:
+                    goal_text = f"{calorie_status(value, goal)} · {goal_text.lower()}"
+                card.addWidget(label(goal_text, "diaryDetail"))
+            if targets:
+                card.addWidget(label("Записано за день / дневная цель", "diaryDetail"))
         card.addStretch()
         if compact:
             return
         actions = rows(card)
         if key == "food":
             actions.addWidget(button("Открыть питание", edit, "diaryAccent"))
-            if not goal:
-                actions.addWidget(button("Задать цель", lambda: self.settings(focus="food"), "diaryAction"))
+            actions.addWidget(button("Цель питания" if goal else "Задать цель",
+                                     lambda: self.settings(focus="food"), "diaryAction"))
         else:
             actions.addWidget(button("Записать сон" if value is None else "Изменить сон", edit, "diaryAction"))
         actions.addStretch()
@@ -626,8 +764,8 @@ class Window(QMainWindow):
         self.statusBar().showMessage("Запись добавлена", 3500)
         self.refresh()
 
-    def repeat_meal(self):
-        meal, ok = QInputDialog.getItem(self, "Повторить приём пищи", "Приём пищи", MEALS, editable=False)
+    def repeat_meal(self, meals):
+        meal, ok = QInputDialog.getItem(self, "Повторить приём пищи", "Приём пищи", meals, editable=False)
         if ok:
             self.repeat("food", meal)
 
@@ -708,84 +846,103 @@ class Window(QMainWindow):
 
     def analytics(self, page):
         current, previous = period_ranges(self.today, self.days)
-        series, baseline = (
-            {day: data for day, data in self.store.series(*period).items() if METRICS.keys() & data.keys()}
-            for period in (current, previous)
-        )
+        series, baseline = (self.store.series(*period) for period in (current, previous))
         goals = self.store.settings()
-        controls = rows(page)
-        for days, name in ((7, "7 дней"), (30, "30 дней"), (90, "90 дней"), (365, "Год")):
-            controls.addWidget(button(name, lambda checked, n=days: self.select_period(n),
-                                      "primary" if days == self.days else ""))
-        controls.addStretch()
-        page.addWidget(label(f"{current[0]:%d.%m.%Y} – {current[1]:%d.%m.%Y} · Дней с записями: {len(series)} из {self.days}", "muted"))
-        progress, count = goal_progress(series, goals)
-        old, old_count = goal_progress(baseline, goals)
-        progress_text = f"{progress:.0f}%" if progress is not None else "Нет данных"
-        difference = f"{progress - old:+.1f} п. п. к предыдущему периоду ({old_count} измерений)" if None not in (progress, old) else "Для сравнения нужны записи в обоих периодах"
+        summaries = summarize(series, baseline, goals)
         trainings = sum(kind == "training" for offset in range(7)
                         for _, kind, _ in self.store.entries(self.today - timedelta(days=offset)))
-        row = rows(page)
-        card = panel(row)
-        card.addWidget(label("Выполнение целей"))
-        card.addWidget(label(progress_text, "value"))
-        card.addWidget(label(f"Шаги и сон · измерений: {count}\n{difference}", "muted"))
-        card = panel(row)
-        card.addWidget(label("Тренировки за последние 7 дней"))
-        card.addWidget(label(f"{trainings} из {goals['training']}", "value"))
-        card.addWidget(label("По записям в дневнике", "muted"))
+        coverage = f"{len(series)} из {self.days} дней с записями"
+        insight = feedback(summaries, trainings, goals["training"], self.days)
+        findings = observations(series)
+
+        hero = panel(page, "analyticsHero")
+        header = rows(hero)
+        header.addWidget(label("Аналитика", "analyticsTitle"), 1)
+        export_button = QPushButton("Сохранить отчёт")
+        export_button.setObjectName("analyticsExport")
+        export_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        header.addWidget(export_button, alignment=Qt.AlignmentFlag.AlignTop)
+        hero.addWidget(label(
+            f"{self.date_text(current[0], 'd MMM')} — {self.date_text(current[1], 'd MMM yyyy')} · {coverage}",
+            "analyticsPeriod",
+        ))
+        controls = rows(hero)
+        for days, name in ((7, "7 дней"), (30, "30 дней"), (90, "90 дней"), (365, "Год")):
+            option = button(name, lambda checked, n=days: self.select_period(n), "analyticsRange")
+            option.setCheckable(True)
+            option.setChecked(days == self.days)
+            controls.addWidget(option)
+        controls.addStretch()
+
+        cards = []
+        for key in ("steps", "sleep"):
+            item = summaries[key]
+            value = f"{item.hits} из {item.count}" if item.count else "Нет записей"
+            title = "Цель по шагам" if key == "steps" else "Цель по сну"
+            target = formatted(key, goals[key])
+            detail = f"Дней с результатом от {target} среди дней с записями"
+            cards.append((title, value, detail if item.count else f"Личная цель · {target}"))
+        cards.extend([
+            ("Тренировки · 7 дней", f"{trainings} из {goals['training']}", "Записано в дневнике"),
+            ("Калории в день", summaries["food"].value,
+             f"Среднее по дням с записями · {summaries['food'].count}" if summaries["food"].count else "Нет записей о питании"),
+        ])
+        for index, (key, (title, value, detail)) in enumerate(zip(("steps", "sleep", "training", "food"), cards)):
+            if index % 2 == 0:
+                metrics = rows(page)
+            card = panel(metrics, f"metric_{key}")
+            heading = rows(card)
+            icon = QLabel()
+            icon.setPixmap(diary_icon(key))
+            heading.addWidget(icon)
+            heading.addWidget(label(title, "analyticsCardTitle"), 1)
+            card.addWidget(label(value, "analyticsValue"))
+            card.addWidget(label(detail, "muted"))
+            card.addStretch()
+        coach = panel(page, "analyticsCoach")
+        heading = rows(coach)
+        icon = QLabel()
+        icon.setPixmap(diary_icon("energy"))
+        heading.addWidget(icon)
+        heading.addWidget(label(insight[0], "section"), 1)
+        coach.addWidget(label(insight[1]))
         missed = list(self.store.missed(self.today, goals["weekdays"]))
         if missed:
-            card.addWidget(button("Перенести пропущенную", lambda: self.move(missed)))
-        card = panel(row, "hint")
-        card.addWidget(label("Калории в день"))
-        meals_now, meals_before = ([data["food"] for data in values.values() if "food" in data]
-                                   for values in (series, baseline))
-        card.addWidget(label(formatted("food", mean(meals_now)) if meals_now else "Нет записей", "value"))
-        before = f"Раньше · {formatted('food', mean(meals_before))} в день" if meals_before else "За предыдущий период записей о питании нет"
-        card.addWidget(label(f"Среднее по дням с записями · {len(meals_now)}\n{before}" if meals_now else before, "muted"))
+            coach.addWidget(button("Перенести пропущенную тренировку", lambda: self.reschedule_training(missed), "diaryAccent"),
+                            alignment=Qt.AlignmentFlag.AlignLeft)
+
+        chart_box = panel(page)
+        graph = self.analytics_chart(chart_box, current, series, goals, summaries[self.metric])
         self.analytics_calendar(page, current, series, goals)
-
-        comparison = []
-        for key, (name, _) in METRICS.items():
-            now = [data[key] for data in series.values() if key in data]
-            before = [data[key] for data in baseline.values() if key in data]
-            if now and before:
-                a, b = mean(now), mean(before)
-                comparison.append(f"{name} · {formatted(key, a)} против {formatted(key, b)} (дней: {len(now)} и {len(before)})")
-        page.addWidget(label("Персональные наблюдения", "section"))
-        findings = observations(series)
+        self.analytics_comparison(page, previous, summaries)
+        notes = panel(page)
+        notes.addWidget(label("Что заметно по записям", "section"))
         for finding in findings:
-            panel(page, "hint").addWidget(label(finding))
-        if not findings:
-            page.addWidget(label("За этот период пока нет устойчивых закономерностей.", "muted"))
-        toggle = button("Скрыть динамику" if self.dynamics_open else "Посмотреть динамику", self.toggle_dynamics)
-        page.addWidget(toggle)
-        if self.dynamics_open:
-            chart_box = panel(page)
-            self.analytics_chart(chart_box, current, series, goals)
-            chart_box.addWidget(label("Средние за два периода", "section"))
-            chart_box.addWidget(label("\n".join(comparison) or "Для сравнения нужны записи по одному показателю в обоих периодах."))
-        report = ["LifeBalance — отчёт дневника здоровья",
-                  "Демонстрационный режим · синтетические данные" if self.store.demo else "Личные данные",
-                  f"Период {current[0]:%d.%m.%Y} – {current[1]:%d.%m.%Y}",
-                  f"Предыдущий период {previous[0]:%d.%m.%Y} – {previous[1]:%d.%m.%Y}",
-                  f"Дней с записями: {len(series)} из {self.days}",
-                  f"Выполнение целей (шаги и сон): {progress_text} · измерений: {count}", difference,
-                  f"Тренировки за последние 7 дней: {trainings} из {goals['training']}",
-                  "", "Сравнение средних по дням с записями", *(comparison or ["Недостаточно данных."]),
-                  "", "Персональные наблюдения", *findings]
-        page.addWidget(button("Сформировать отчёт", lambda: self.export(report), "primary"))
+            notes.addWidget(label(finding, "muted"))
+        export_button.clicked.connect(lambda: self.export_analytics(
+            current, previous, coverage, cards, insight, summaries, findings, self.metric, graph,
+        ))
 
-    def toggle_dynamics(self):
-        self.dynamics_open = not self.dynamics_open
-        self.refresh()
-        if self.dynamics_open:
-            scroll = self.stack.currentWidget()
-            scroll.widget().layout().activate()
-            anchor = scroll.widget().findChild(QLabel, "dynamicsTitle")
-            if anchor:
-                scroll.ensureWidgetVisible(anchor, 0, 24)
+    def analytics_comparison(self, page, previous, summaries):
+        card = panel(page)
+        card.addWidget(label("Сравнение периодов", "section"))
+        card.addWidget(label(
+            f"Предыдущий период · {previous[0]:%d.%m.%Y} — {previous[1]:%d.%m.%Y}", "muted"))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(5)
+        card.addLayout(grid)
+        for column, title in enumerate(("Показатель", "Сейчас", "Раньше", "Разница")):
+            grid.setColumnStretch(column, 1)
+            grid.addWidget(label(title, "analyticsTableHead"), 0, column)
+        for index, item in enumerate(summaries.values(), 1):
+            for column, value in enumerate((item.title, item.value, item.previous, item.change)):
+                cell = label(value, "analyticsTableCell" if index % 2 else "analyticsTableCellAlt")
+                if column in (1, 2):
+                    count = item.count if column == 1 else item.previous_count
+                    cell.setToolTip(f"Дней с записями: {count}")
+                grid.addWidget(cell, index, column)
+        card.addWidget(label("Средние по дням с записями. Пропуски не входят в расчёт.", "muted"))
 
     def open_diary_day(self, day):
         self.day = day
@@ -839,57 +996,85 @@ class Window(QMainWindow):
             grid.addWidget(tile, position // 7 + int(self.days == 30), position % 7)
         card.addWidget(label("✓ Цель достигнута    ◐ Ниже цели    — Нет записи · Нажмите на день, чтобы открыть дневник", "muted"))
 
-    def analytics_chart(self, chart, current, series, goals):
+    def analytics_chart(self, chart, current, series, goals, summary):
         control = rows(chart)
-        control.addWidget(label("Динамика", "dynamicsTitle"))
+        control.addWidget(label("Динамика", "section"), 1)
         combo = QComboBox()
+        combo.setAccessibleName("Показатель на графике")
         keys = list(METRICS)
         for key in keys:
             combo.addItem(METRICS[key][0], key)
         combo.setCurrentIndex(keys.index(self.metric))
         combo.currentIndexChanged.connect(lambda i: self.select_metric(keys[i]))
         control.addWidget(combo)
-        control.addStretch()
+        if not summary.count:
+            chart.addWidget(label("За выбранный период по этому показателю записей нет.", "muted"))
+            return None
+
         metric = self.metric
+        metric_colors = {"steps": "#16865B", "sleep": "#795AB6", "training": "#227F91",
+                         "food": "#B4762D", "energy": "#895D2B", "mood": "#AF537C", "water": "#277493"}
+        color = metric_colors[metric]
+        chart.addWidget(label(f"{summary.value} в среднем · дней с записями: {summary.count}", "muted"))
         values = [(day, data[metric]) for day, data in series.items() if metric in data]
-        if values:
-            points = np.array([(day - current[0]).days for day, _ in values])
-            y = np.array([value for _, value in values])
-            axis = pg.AxisItem("bottom")
-            ticks = np.linspace(0, self.days - 1, min(7, self.days), dtype=int)
-            axis.setTicks([[(int(i), (current[0] + timedelta(days=int(i))).strftime("%d.%m")) for i in ticks]])
-            graph = pg.PlotWidget(background="#FFFFFF", axisItems={"bottom": axis})
-            graph.setFixedHeight(280)
-            graph.showGrid(x=False, y=True, alpha=.22)
-            graph.setMouseEnabled(x=False, y=False)
-            graph.getPlotItem().setMenuEnabled(False)
-            graph.hideButtons()
-            for side in ("left", "bottom"):
-                graph.getAxis(side).setTextPen("#526273")
-            graph.setLabel("left", METRICS[metric][1])
-            goal = (goals.get(metric) or None) if metric != "training" else None
-            colors = ["#16865B" if goal is None or metric == "food" or value >= goal else "#9DD5B9" for value in y]
-            graph.addItem(pg.BarGraphItem(x=points, height=y, width=.64, brushes=colors, pen=None))
-            if goal is not None:
-                graph.addLine(y=goal, pen=pg.mkPen("#B47A20", width=1, style=Qt.PenStyle.DashLine))
-            graph.setXRange(-.6, self.days - .4, padding=0)
-            graph.setYRange(0, max(1, y.max(), goal or 0) * 1.12, padding=0)
-            chart.addWidget(graph)
-            if goal is not None:
-                chart.addWidget(label(f"Пунктир · личная цель ({formatted(metric, goal)})", "muted"))
-        else:
-            chart.addWidget(label("За выбранный период записей по этому показателю нет.", "muted"))
-    def export(self, report):
+        points = np.array([(day - current[0]).days for day, _ in values])
+        heights = np.array([value for _, value in values])
+        axis = pg.AxisItem("bottom")
+        ticks = np.linspace(0, self.days - 1, min(7, self.days), dtype=int)
+        axis.setTicks([[(int(i), (current[0] + timedelta(days=int(i))).strftime("%d.%m")) for i in ticks]])
+        graph = pg.PlotWidget(background="#FFFFFF", axisItems={"bottom": axis})
+        graph.setFixedHeight(270)
+        graph.showGrid(x=False, y=True, alpha=.16)
+        graph.setMouseEnabled(x=False, y=False)
+        graph.getPlotItem().setMenuEnabled(False)
+        graph.hideButtons()
+        for side in ("left", "bottom"):
+            graph.getAxis(side).setTextPen("#526273")
+            graph.getAxis(side).setPen("#C7D9D1")
+        graph.setLabel("left", METRICS[metric][1])
+        goal = (goals.get(metric) or None) if metric != "training" else None
+        muted = "#D5C6EA" if metric == "sleep" else "#A5D4BE"
+        colors = [muted if metric in ("steps", "sleep") and value < goal else color for value in heights]
+        graph.addItem(pg.BarGraphItem(x=points, height=heights, width=.68, brushes=colors, pen=None))
+        graph.addItem(pg.ScatterPlotItem(
+            x=points, y=heights, size=8, brush=color, pen=None, hoverable=True,
+            hoverSize=12, hoverBrush=color, hoverPen=pg.mkPen("#FFFFFF", width=2),
+            data=[f"{day:%d.%m.%Y} · {formatted(metric, value)}" for day, value in values],
+            tip=lambda x, y, info: info,
+        ))
+        if goal is not None:
+            graph.addLine(y=goal, pen=pg.mkPen("#A57436", width=1, style=Qt.PenStyle.DashLine))
+        graph.setXRange(-.6, self.days - .4, padding=0)
+        graph.setYRange(0, max(1, heights.max(), goal or 0) * 1.14, padding=0)
+        chart.addWidget(graph)
+        if goal is not None:
+            note = f"Пунктир · личная цель ({formatted(metric, goal)})"
+            graph.setToolTip(note)
+            chart.addWidget(label(note, "muted"))
+        return graph
+
+    def export_analytics(self, current, previous, coverage, cards, insight, summaries, findings, metric, graph):
         suffix = "-демо" if self.store.demo else ""
-        name, _ = QFileDialog.getSaveFileName(self, "Сохранить отчёт", f"LifeBalance-{self.today}{suffix}.txt",
-                                             "Текстовый отчёт (*.txt)")
-        if name:
-            path = Path(name)
-            if not path.suffix:
-                path = path.with_suffix(".txt")
-            try:
-                path.write_text("\n".join(report) + "\n", encoding="utf-8")
-            except OSError as error:
-                QMessageBox.warning(self, "Ошибка сохранения отчёта", str(error))
-                return
-            self.statusBar().showMessage("Отчёт сохранён", 4000)
+        name, _ = QFileDialog.getSaveFileName(self, "Сохранить отчёт", f"LifeBalance-{self.today}{suffix}.html",
+                                             "Отчёт для браузера (*.html)")
+        if not name:
+            return
+        path = Path(name)
+        if path.suffix.lower() not in (".html", ".htm"):
+            path = path.with_suffix(".html")
+        chart_base64 = ""
+        if graph is not None:
+            buffer = QBuffer()
+            buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+            if graph.grab().save(buffer, "PNG"):
+                chart_base64 = b64encode(bytes(buffer.data())).decode("ascii")
+            buffer.close()
+        document = report_html(current, previous, coverage, self.store.demo, cards,
+                               insight, summaries, findings, METRICS[metric][0], chart_base64,
+                               graph.toolTip() if graph is not None else "")
+        try:
+            path.write_text(document, encoding="utf-8")
+        except OSError as error:
+            QMessageBox.warning(self, "Ошибка сохранения отчёта", str(error))
+            return
+        self.statusBar().showMessage(f"Отчёт сохранён · {path.name}", 5000)

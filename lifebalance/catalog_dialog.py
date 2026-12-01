@@ -21,6 +21,7 @@ class CatalogPicker(QWidget):
         body.setContentsMargins(0, 0, 0, 0)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Поиск по названию")
+        self.search.setClearButtonEnabled(True)
         body.addWidget(self.search)
         self.category = QTabBar()
         categories = ("Всё", "Готовые приёмы", "Блюда", "Продукты") if food else ("Всё",)
@@ -32,6 +33,8 @@ class CatalogPicker(QWidget):
         else:
             self.category.hide()
         self.matches = QListWidget()
+        if food:
+            self.matches.setMinimumHeight(190)
         body.addWidget(self.matches, 1)
         self.info = QLabel()
         self.info.setWordWrap(True)
@@ -77,7 +80,7 @@ class CatalogPicker(QWidget):
             self.items[name][0] == "Продукты", searchable(name)))
         for name in ordered:
             data = self.items[name]
-            search_text = searchable(f"{name} {data[0]} {FOOD_ALIASES.get(name, )}")
+            search_text = searchable(f"{name} {data[0]} {FOOD_ALIASES.get(name, '')}")
             if category not in ("Всё", data[0]) or not all(term in search_text for term in terms):
                 continue
             item = QListWidgetItem(name)
