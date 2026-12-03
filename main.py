@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PyQt6.QtCore import QLocale, QTimer, QTranslator, QLibraryInfo
 from PyQt6.QtWidgets import QApplication
-from PyQt6.QtGui import QPalette, QColor, QFont, QFontDatabase
+from PyQt6.QtGui import QPalette, QColor, QFont, QFontDatabase, QIcon
 
 from lifebalance.accounts import Accounts
 from lifebalance.window import Window
@@ -17,6 +17,7 @@ def main():
     args = parser.parse_args()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("LifeBalance")
+    app.setWindowIcon(QIcon(str(Path(__file__).parent / "lifebalance" / "assets" / "lifebalance-icon.png")))
     app.setStyle("Fusion")
     if "Segoe UI Variable Text" in QFontDatabase.families():
         app.setFont(QFont("Segoe UI Variable Text", app.font().pointSize()))

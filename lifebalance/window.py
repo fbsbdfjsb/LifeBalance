@@ -17,9 +17,24 @@ from .dialogs import Form, Record, Settings, minute_label
 from .registration import EditProfile, Registration, SignIn
 from .health import METRICS, aggregate, nutrition, observations, period_ranges, plan
 from .nutrition_plan import MACRO_LABELS, saved_macro_targets
+from .rating import DAILY_MAX, POINTS_PER_GOAL, WEEKLY_MAX, diary_rating, week_start
 from .storage import START_PAGES
+from .streaks import Streak, diary_streak
 
 PROFILE_PAGE = len(START_PAGES)
+FRIENDS_PAGE = PROFILE_PAGE + 1
+
+
+def day_count(value):
+    if 11 <= value % 100 <= 14:
+        unit = "дней"
+    elif value % 10 == 1:
+        unit = "день"
+    elif 2 <= value % 10 <= 4:
+        unit = "дня"
+    else:
+        unit = "дней"
+    return f"{number(value)} {unit}"
 
 
 def profile_initials(user):
@@ -120,14 +135,17 @@ class Window(QMainWindow):
         self.accounts = accounts
         self.store = accounts.active
         self.signed_out = True
+        self.guest_demo = False
         self.show_registration = False
         self.today = date.today()
         self.day = self.today
         self.days = 7
         self.metric = "steps"
         self.calendar_metric = "sleep"
+        self.rank_by_streak = False
         self.ru = QLocale(QLocale.Language.Russian)
         self.setWindowTitle("LifeBalance — Интеллектуальный дневник ЗОЖ")
+        self.setWindowIcon(QApplication.windowIcon())
         self.diary_size = QSize(1280, 840)
         root = QWidget()
         root.setObjectName("canvas")
@@ -160,7 +178,7 @@ class Window(QMainWindow):
         self.stack = QStackedWidget()
         self.navgroup = QButtonGroup(self)
         self.pages = []
-        for index in range(PROFILE_PAGE + 1):
+        for index in range(FRIENDS_PAGE + 1):
             if index < PROFILE_PAGE:
                 link = button(START_PAGES[index], lambda checked, i=index: self.show_page(i), "nav")
                 link.setCheckable(True)
@@ -177,6 +195,10 @@ class Window(QMainWindow):
             scroll.setWidget(canvas)
             self.stack.addWidget(scroll)
             self.pages.append(page)
+        self.friends_button = button("Друзья", lambda: self.show_page(FRIENDS_PAGE), "nav")
+        self.friends_button.setCheckable(True)
+        self.navgroup.addButton(self.friends_button, FRIENDS_PAGE)
+        nav.addWidget(self.friends_button)
         nav.addSpacing(10)
         self.settings_button = button("Настройки", self.settings, "nav")
         nav.addWidget(self.settings_button)
@@ -226,8 +248,8 @@ class Window(QMainWindow):
             page.addWidget(label(START_PAGES[index], "title"))
         self.mode.setText("Выйти из деморежима" if self.store.demo else "Демо-режим")
         if self.store.demo:
-            panel(page, "banner").addWidget(label("Демонстрационный режим · синтетические данные"))
-        (self.dashboard, self.diary, self.analytics, self.profile)[index](page)
+            panel(page, "banner").addWidget(label("Демонстрационный режим"))
+        (self.dashboard, self.diary, self.analytics, self.profile, self.friends_page)[index](page)
         page.addStretch()
         page.activate()
         scroll.setValue(position)
@@ -240,15 +262,112 @@ class Window(QMainWindow):
         else:
             self.shell_layout.setContentsMargins(20, 18, 20, 18)
             self.pages[PROFILE_PAGE].setContentsMargins(0, 0, 8, 8)
-        self.profile_button.setText(profile_initials(None if self.signed_out else self.store.user()))
+        self.profile_button.setText("Д" if self.store.demo else profile_initials(
+            None if self.signed_out else self.store.user()))
+        self.profile_caption.setText("Демо-профиль" if self.store.demo else "Профиль")
         self.profile_button.setAccessibleName("Открыть профиль")
         self.profile_button.setToolTip("Открыть профиль")
-        for control in (self.add_record, self.add_shortcut, self.settings_button, self.mode,
+        for control in (self.add_record, self.add_shortcut, self.settings_button, self.mode, self.friends_button,
                         *(self.navgroup.button(index) for index in range(PROFILE_PAGE))):
             control.setEnabled(not self.signed_out)
 
     def open_profile(self):
         self.show_page(PROFILE_PAGE)
+
+    def friends_page(self, page):
+        page.addWidget(label("Друзья", "title"))
+        if self.store.demo:
+            panel(page).addWidget(label("Пример соревнования. Добавлять друзей можно в личном аккаунте."))
+            days = self.today.weekday() + 1
+            self.friends_board(page, [
+                ("Саша", None, Streak(12, 18, True), 93 * days),
+                ("Маша", None, Streak(5, 9, True), 78 * days),
+            ])
+            return
+
+        intro = panel(page)
+        intro.addWidget(label("Соревнование с друзьями", "section"))
+        intro.addWidget(label("Добавьте друга по почте аккаунта. После принятия запроса вы увидите "
+                              "имя, баллы и серии друг друга. Здесь доступны аккаунты этой копии LifeBalance.", "muted"))
+        actions = rows(intro)
+        actions.addWidget(button("+ Добавить друга", self.invite_friend, "primary"))
+        actions.addWidget(button("Обновить", self.refresh, "diaryAction"))
+        actions.addStretch()
+
+        friends = self.accounts.friends.list(self.today)
+        requests = [friend for friend in friends if friend.state != "friend"]
+        if requests:
+            inbox = panel(page)
+            inbox.addWidget(label("Запросы в друзья", "section"))
+            for friend in sorted(requests, key=lambda item: (item.state, item.name.casefold())):
+                incoming = friend.state == "incoming"
+                row = rows(inbox)
+                status = "Входящий запрос" if incoming else "Ожидает ответа"
+                row.addWidget(label(f"{friend.name} · {status}"), 1)
+                if incoming:
+                    row.addWidget(button("Принять", lambda _, key=friend.key: self.friend_action(
+                        self.accounts.friends.accept, key), "diaryAccent"))
+                row.addWidget(button("Отклонить" if incoming else "Отозвать",
+                                     lambda _, key=friend.key: self.friend_action(
+                                         self.accounts.friends.remove, key), "diaryAction"))
+
+        self.friends_board(page, [(friend.name, friend.key, friend.streak, friend.weekly_points)
+                                  for friend in friends if friend.weekly_points is not None])
+
+    def friends_board(self, page, competitors):
+        board = panel(page)
+        heading = rows(board)
+        heading.addWidget(label("Серии друзей" if self.rank_by_streak else "Рейтинг недели", "section"), 1)
+        heading.addWidget(button("По баллам" if self.rank_by_streak else "По огоньку",
+                                 self.toggle_friend_ranking, "diaryAction"))
+        monday = week_start(self.today)
+        sunday = monday + timedelta(days=6)
+        board.addWidget(label(f"{monday:%d.%m} – {sunday:%d.%m} · До {WEEKLY_MAX} баллов за неделю", "muted"))
+        rules = (f"Каждый день можно набрать до {POINTS_PER_GOAL} баллов за шаги и столько же за сон. "
+                 "Баллы пропорциональны выполнению личных целей.")
+        if not self.store.demo:
+            rules += " Цели для рейтинга фиксируются при первой записи шагов или сна за день."
+        board.addWidget(label(rules, "muted"))
+        own_rating = diary_rating(self.store.db, self.today, demo=self.store.demo)
+        own_streak = diary_streak(self.store.db, self.today, demo=self.store.demo)
+        ranked = [*competitors, ("Вы", None, own_streak, own_rating.weekly)]
+        scores = [(streak.current if self.rank_by_streak else points, name, key, streak, points)
+                  for name, key, streak, points in ranked]
+        scores.sort(key=lambda item: (-item[0], item[1].casefold()))
+        place = 0
+        previous = None
+        for index, (score, name, key, streak, points) in enumerate(scores, 1):
+            if score != previous:
+                place = index
+                previous = score
+            row = rows(board)
+            row.addWidget(label(f"{place}. {name}", "diaryMetric"), 1)
+            row.addWidget(label(f"{number(points)} / {WEEKLY_MAX} баллов", "ratingValue"))
+            row.addWidget(label(f"🔥 {day_count(streak.current)} подряд", "streakValue"))
+            row.addWidget(label(f"Рекорд: {day_count(streak.best)}", "muted"))
+            if key is not None:
+                row.addWidget(button("Удалить", lambda _, friend_key=key, friend_name=name:
+                                     self.remove_friend(friend_key, friend_name), "diaryAction"))
+
+    def toggle_friend_ranking(self):
+        self.rank_by_streak = not self.rank_by_streak
+        self.refresh()
+
+    def invite_friend(self):
+        email, ok = QInputDialog.getText(self, "Добавить друга", "Почта аккаунта LifeBalance")
+        if ok:
+            self.friend_action(self.accounts.friends.invite, email)
+
+    def friend_action(self, action, value):
+        try:
+            action(value)
+        except ValueError as error:
+            QMessageBox.warning(self, "Друзья", str(error))
+        self.refresh()
+
+    def remove_friend(self, key, name):
+        if QMessageBox.question(self, "Удалить друга", f"Удалить из друзей: {name}?") == QMessageBox.StandardButton.Yes:
+            self.friend_action(self.accounts.friends.remove, key)
 
     def switch_auth_form(self, registration):
         self.show_registration = registration
@@ -268,6 +387,7 @@ class Window(QMainWindow):
         self.accounts.sign_out()
         self.store = self.accounts.active
         self.signed_out = True
+        self.guest_demo = False
         self.show_registration = False
         self.store.demo = False
         self.day = self.today
@@ -275,9 +395,13 @@ class Window(QMainWindow):
         self.open_profile()
         for page in self.pages[:PROFILE_PAGE]:
             clear(page)
+        clear(self.pages[FRIENDS_PAGE])
 
     def activate_profile(self, page=None):
         self.store = self.accounts.active
+        self.enter_workspace(page)
+
+    def enter_workspace(self, page=None):
         self.signed_out = False
         self.show_registration = False
         self.day = self.today
@@ -307,6 +431,14 @@ class Window(QMainWindow):
         self.center_window()
 
     def profile(self, page):
+        if self.store.demo:
+            card = panel(page)
+            card.addWidget(label("Демо-профиль", "title"))
+            card.addWidget(label("Здесь можно попробовать дневник, цели и рейтинг. Изменения сохраняются "
+                                 "до выхода из деморежима.", "muted"))
+            card.addWidget(button("Выйти из деморежима", self.switch_mode, "diaryAction"),
+                           alignment=Qt.AlignmentFlag.AlignLeft)
+            return
         user = None if self.signed_out else self.store.user()
         if not user:
             if self.show_registration:
@@ -318,6 +450,7 @@ class Window(QMainWindow):
                 form = SignIn(self.accounts)
                 form.signed_in.connect(self.activate_profile)
                 form.create_account.connect(lambda: self.switch_auth_form(True))
+                form.demo_requested.connect(self.open_guest_demo)
                 first = form.email
             page.addWidget(form, alignment=Qt.AlignmentFlag.AlignHCenter)
             form.error_shown.connect(lambda: self.fit_auth_window(form))
@@ -382,11 +515,21 @@ class Window(QMainWindow):
 
     def switch_mode(self):
         if self.store.demo:
-            self.store.demo = False
+            if self.guest_demo:
+                self.sign_out()
+                return
+            self.accounts.end_demo()
+            self.store = self.accounts.active
         else:
-            self.store.load_demo(self.today)
+            self.store = self.accounts.start_demo(date.today())
         self.day = self.today
+        self.update_profile_button()
         self.refresh()
+
+    def open_guest_demo(self):
+        self.store = self.accounts.start_demo(date.today())
+        self.guest_demo = True
+        self.enter_workspace(0)
 
     def record(self, kind, day):
         entries = self.store.entries(day)
@@ -485,6 +628,24 @@ class Window(QMainWindow):
         raw = self.ru.toString(QDate(day.year, day.month, day.day), pattern)
         return raw[:1].upper() + raw[1:]
 
+    def dashboard_streak(self, page):
+        streak = diary_streak(self.store.db, self.today, demo=self.store.demo)
+        card = panel(page, "streakCard")
+        top = rows(card)
+        top.addWidget(label(f"🔥 {day_count(streak.current)} подряд", "streakValue"), 1)
+        top.addWidget(button("Сравнить с друзьями  ›", lambda: self.show_page(FRIENDS_PAGE), "diaryAction"))
+        if streak.logged_today:
+            message = "Запись за сегодня есть. Продолжайте завтра!"
+        elif streak.current:
+            message = "Добавьте запись за сегодня, чтобы сохранить огонёк."
+        else:
+            message = "Добавьте запись за сегодня, чтобы начать серию."
+        card.addWidget(label(f"{message}  Личный рекорд: {day_count(streak.best)}.", "muted"))
+        rating = diary_rating(self.store.db, self.today, demo=self.store.demo)
+        card.addWidget(label(f"Рейтинг сегодня · {rating.today} / {DAILY_MAX}", "ratingValue"))
+        card.addWidget(label(f"Шаги {rating.steps}/{POINTS_PER_GOAL} · Сон {rating.sleep}/{POINTS_PER_GOAL}"
+                             f" · За неделю {rating.weekly}/{WEEKLY_MAX}", "muted"))
+
     def dashboard(self, page):
         hero = rows(panel(page, "hero"))
         heading = QVBoxLayout()
@@ -499,6 +660,7 @@ class Window(QMainWindow):
         hero.addLayout(heading, 1)
         hero.addWidget(button("Открыть дневник  ›", lambda: self.open_diary_day(self.today), "diaryAction"),
                        alignment=Qt.AlignmentFlag.AlignVCenter)
+        self.dashboard_streak(page)
         settings = self.store.settings()
         data = self.store.series(self.today, self.today).get(self.today, {})
         page.addWidget(label("Показатели за сегодня", "section"))

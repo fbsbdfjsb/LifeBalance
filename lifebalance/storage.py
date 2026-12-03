@@ -15,6 +15,11 @@ DEFAULTS = dict(GOALS, weekdays=[0, 2, 4], walk_time="09:00",
                 training_time="18:00", sleep_time="22:30", start_page=0)
 
 
+def read_settings(db):
+    row = db.execute("SELECT data FROM settings WHERE id=1").fetchone()
+    return DEFAULTS | (json.loads(row[0]) if row else {})
+
+
 class Store:
     def __init__(self, path, *, today=None):
         self.db = sqlite3.connect(path)
@@ -32,6 +37,8 @@ class Store:
             CREATE TABLE IF NOT EXISTS sleep_timer (
                 demo INTEGER PRIMARY KEY, started TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS rating_goals (
+                day TEXT PRIMARY KEY NOT NULL, steps INTEGER NOT NULL, sleep INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS user_profile (
                 id INTEGER PRIMARY KEY CHECK (id=1), name TEXT NOT NULL,
                 email TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL);
@@ -46,6 +53,11 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO settings VALUES (2, ?)",
                             ((today or date.today()).isoformat(),))
+            goals = self.settings()
+            self.db.execute("""
+                INSERT OR IGNORE INTO rating_goals (day, steps, sleep)
+                SELECT DISTINCT day, ?, ? FROM entries WHERE demo=0 AND kind IN ('steps', 'sleep')
+            """, (goals["steps"], goals["sleep"]))
 
     def user(self):
         row = self.db.execute("SELECT name, email FROM user_profile WHERE id=1").fetchone()
@@ -135,8 +147,7 @@ class Store:
         return name, data
 
     def settings(self):
-        row = self.db.execute("SELECT data FROM settings WHERE id=1").fetchone()
-        return DEFAULTS | (json.loads(row[0]) if row else {})
+        return read_settings(self.db)
 
     def save_settings(self, data):
         with self.db:
@@ -151,6 +162,10 @@ class Store:
                             (self.demo, day.isoformat(), kind))
         self.db.execute("INSERT INTO entries(demo, day, kind, payload) VALUES (?, ?, ?, ?)",
                         (self.demo, day.isoformat(), kind, json.dumps(payload, ensure_ascii=False)))
+        if not self.demo and kind in ("steps", "sleep"):
+            goals = self.settings()
+            self.db.execute("INSERT OR IGNORE INTO rating_goals VALUES (?, ?, ?)",
+                            (day.isoformat(), goals["steps"], goals["sleep"]))
 
     def add(self, day, kind, payload):
         with self.db:

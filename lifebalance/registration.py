@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                              QMessageBox, QPushButton, QVBoxLayout)
 
@@ -18,6 +21,10 @@ class AuthCard(QFrame):
         self.body.setSpacing(9)
         brand = QLabel("LifeBalance")
         brand.setObjectName("brand")
+        logo = QPixmap(str(Path(__file__).with_name("assets") / "lifebalance-logo.png"))
+        if not logo.isNull():
+            brand.setPixmap(logo.scaledToWidth(180, Qt.TransformationMode.SmoothTransformation))
+            brand.setAccessibleName("LifeBalance")
         self.body.addWidget(brand)
         heading = QLabel(title)
         heading.setObjectName("section")
@@ -121,6 +128,7 @@ class Registration(AuthCard):
 class SignIn(AuthCard):
     signed_in = pyqtSignal()
     create_account = pyqtSignal()
+    demo_requested = pyqtSignal()
 
     def __init__(self, store, parent=None):
         super().__init__("Вход в аккаунт", parent)
@@ -141,6 +149,10 @@ class SignIn(AuthCard):
         self.password.returnPressed.connect(self.submit)
         self.add_actions("Войти", self.submit, "Нет аккаунта?", "Зарегистрироваться",
                          lambda: self.create_account.emit())
+        demo = QPushButton("Открыть демо без аккаунта")
+        demo.setObjectName("diaryAccent")
+        demo.clicked.connect(self.demo_requested.emit)
+        self.body.addWidget(demo)
 
     def submit(self):
         if not self.email.text().strip() or not self.password.text():

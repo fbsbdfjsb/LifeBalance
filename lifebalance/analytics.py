@@ -109,7 +109,7 @@ def report_html(period, baseline_period, coverage, demo, cards, insight, summari
     chart = (f'<img alt="{escape(metric_title)}" src="data:image/png;base64,{chart_base64}">'
              if chart_base64 else '<p>За выбранный период по этому показателю записей нет.</p>')
     notes = "".join(f"<li>{escape(note)}</li>" for note in findings)
-    mode = "Демонстрационный режим · синтетические данные" if demo else "Личный отчёт"
+    mode = "Демонстрационный режим" if demo else "Личный отчёт"
     return f"""<!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LifeBalance · Отчёт за {day_range(period)}</title>
