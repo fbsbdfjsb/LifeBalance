@@ -4,9 +4,9 @@ from pathlib import Path
 
 from PyQt6.QtCore import QLocale, QTimer, QTranslator, QLibraryInfo
 from PyQt6.QtWidgets import QApplication
-from PyQt6.QtGui import QPalette, QColor
+from PyQt6.QtGui import QPalette, QColor, QFont, QFontDatabase
 
-from lifebalance.storage import Store
+from lifebalance.accounts import Accounts
 from lifebalance.window import Window
 
 
@@ -18,10 +18,12 @@ def main():
     app = QApplication(sys.argv[:1])
     app.setApplicationName("LifeBalance")
     app.setStyle("Fusion")
+    if "Segoe UI Variable Text" in QFontDatabase.families():
+        app.setFont(QFont("Segoe UI Variable Text", app.font().pointSize()))
     palette = QPalette()
-    for role, color in (("Window", "#F5F7F9"), ("Base", "#FFFFFF"), ("Button", "#FFFFFF"),
-                        ("WindowText", "#1F2937"), ("Text", "#1F2937"), ("ButtonText", "#1F2937"),
-                        ("Highlight", "#16865B"), ("HighlightedText", "#FFFFFF")):
+    for role, color in (("Window", "#F5F8F7"), ("Base", "#FFFFFF"), ("Button", "#FFFFFF"),
+                        ("WindowText", "#344B45"), ("Text", "#344B45"), ("ButtonText", "#344B45"),
+                        ("Highlight", "#D0E8DD"), ("HighlightedText", "#304E44")):
         palette.setColor(getattr(QPalette.ColorRole, role), QColor(color))
     app.setPalette(palette)
     QLocale.setDefault(QLocale(QLocale.Language.Russian))
@@ -30,15 +32,15 @@ def main():
         app.installTranslator(translation)
     app.setStyleSheet((Path(__file__).parent / "lifebalance" / "style.qss").read_text(encoding="utf-8"))
     args.db.parent.mkdir(parents=True, exist_ok=True)
-    store = Store(args.db)
+    accounts = Accounts(args.db)
     try:
-        window = Window(store)
+        window = Window(accounts)
         window.show()
         if args.smoke:
             QTimer.singleShot(250, app.quit)
         return app.exec()
     finally:
-        store.db.close()
+        accounts.close()
 
 
 if __name__ == "__main__":

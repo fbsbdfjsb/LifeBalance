@@ -1,4 +1,7 @@
 import json
+import hashlib
+import re
+import secrets
 import sqlite3
 from datetime import date, datetime, timedelta
 from random import Random
@@ -7,8 +10,9 @@ from .catalog import CATALOGS, searchable
 from .health import GOALS, MEALS, aggregate, nutrition, sleep_minutes, validate_nutrition
 
 
+START_PAGES = ("Мой день", "Дневник здоровья", "Аналитика")
 DEFAULTS = dict(GOALS, weekdays=[0, 2, 4], walk_time="09:00",
-                training_time="18:00", sleep_time="22:30")
+                training_time="18:00", sleep_time="22:30", start_page=0)
 
 
 class Store:
@@ -28,6 +32,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS sleep_timer (
                 demo INTEGER PRIMARY KEY, started TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS user_profile (
+                id INTEGER PRIMARY KEY CHECK (id=1), name TEXT NOT NULL,
+                email TEXT NOT NULL, password_salt TEXT NOT NULL, password_hash TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS tasks (
                 demo INTEGER, day TEXT, key TEXT, state TEXT,
                 PRIMARY KEY (demo, day, key));
@@ -39,6 +46,62 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO settings VALUES (2, ?)",
                             ((today or date.today()).isoformat(),))
+
+    def user(self):
+        row = self.db.execute("SELECT name, email FROM user_profile WHERE id=1").fetchone()
+        return dict(zip(("name", "email"), row)) if row else None
+
+    def check_credentials(self, email, password):
+        row = self.db.execute("SELECT email, password_salt, password_hash FROM user_profile WHERE id=1").fetchone()
+        if not row or email.strip().casefold() != row[0] or not self._matches_password(password, row[1], row[2]):
+            raise ValueError("Неверная почта или пароль.")
+
+    @staticmethod
+    def validate_profile(name, email):
+        name = " ".join(name.split())
+        email = email.strip().casefold()
+        if not 1 <= len(name) <= 100:
+            raise ValueError("Введите имя длиной от 1 до 100 символов.")
+        if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+", email):
+            raise ValueError("Введите корректную электронную почту, например name@example.com.")
+        return name, email
+
+    @classmethod
+    def validate_registration(cls, name, email, password, confirmation):
+        name, email = cls.validate_profile(name, email)
+        if not 8 <= len(password) <= 128 or not password.strip():
+            raise ValueError("Пароль должен содержать от 8 до 128 символов.")
+        if password != confirmation:
+            raise ValueError("Пароли не совпадают.")
+        return name, email
+
+    @staticmethod
+    def _password_hash(password, salt):
+        return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt), 600_000).hex()
+
+    def _matches_password(self, password, salt, digest):
+        return secrets.compare_digest(self._password_hash(password, salt), digest)
+
+    def update_profile(self, name, email, password):
+        name, email = self.validate_profile(name, email)
+        row = self.db.execute("SELECT password_salt, password_hash FROM user_profile WHERE id=1").fetchone()
+        if not row or not self._matches_password(password, *row):
+            raise ValueError("Проверьте пароль профиля.")
+        with self.db:
+            self.db.execute("UPDATE user_profile SET name=?, email=? WHERE id=1", (name, email))
+
+    def register_user(self, name, email, password, confirmation, *, preferences=None):
+        name, email = self.validate_registration(name, email, password, confirmation)
+        salt = secrets.token_hex(16)
+        digest = self._password_hash(password, salt)
+        try:
+            with self.db:
+                self.db.execute("INSERT INTO user_profile (id, name, email, password_salt, password_hash) "
+                                "VALUES (1, ?, ?, ?, ?)", (name, email, salt, digest))
+                if preferences is not None:
+                    self._write_settings(preferences)
+        except sqlite3.IntegrityError as error:
+            raise ValueError("На этом компьютере уже зарегистрирован профиль.") from error
 
     def catalog(self, kind):
         with self.db:
@@ -77,7 +140,10 @@ class Store:
 
     def save_settings(self, data):
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES (1, ?)", (json.dumps(data),))
+            self._write_settings(data)
+
+    def _write_settings(self, data):
+        self.db.execute("INSERT OR REPLACE INTO settings VALUES (1, ?)", (json.dumps(data),))
 
     def _insert(self, day, kind, payload):
         if kind in ("sleep", "steps", "energy", "mood"):
@@ -168,6 +234,13 @@ class Store:
             if meal is None or data.get("meal") == meal:
                 return data
         return None
+
+    def previous_meals(self, day):
+        rows = self.db.execute(
+            "SELECT DISTINCT json_extract(payload, '$.meal') FROM entries WHERE demo=? AND kind='food' AND day<?",
+            (self.demo, day.isoformat()))
+        available = {name for (name,) in rows}
+        return [meal for meal in MEALS if meal in available]
 
     def templates(self, kind):
         rows = self.db.execute("SELECT name, payload FROM templates WHERE demo=? AND kind=? ORDER BY name",

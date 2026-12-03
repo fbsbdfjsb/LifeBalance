@@ -5,6 +5,7 @@ from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 COLORS = {
     "sleep": ("#F1EDFB", "#6D4CAA"),
     "food": ("#FFF3DE", "#966018"),
+    "water": ("#E4F3FA", "#277493"),
     "training": ("#E6F5ED", "#16865B"),
     "steps": ("#E6F5ED", "#16865B"),
     "energy": ("#FFF3DE", "#966018"),
@@ -34,6 +35,12 @@ def diary_icon(kind):
         moon.cubicTo(10.5, 19.5, 16, 17.5, 18, 13)
         moon.cubicTo(11, 16, 7, 8, 12, 2.5)
         painter.drawPath(moon)
+    elif kind == "water":
+        drop = QPainterPath(QPointF(10, 2))
+        drop.cubicTo(8, 6, 4, 9, 4, 12)
+        drop.cubicTo(4, 20, 16, 20, 16, 12)
+        drop.cubicTo(16, 9, 12, 6, 10, 2)
+        painter.drawPath(drop)
     elif kind == "food":
         painter.drawLine(5, 10, 5, 18)
         painter.drawLine(5, 2, 5, 8)
